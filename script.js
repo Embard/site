@@ -124,7 +124,7 @@ const boxName = document.getElementById('boxName');
 const boxDescription = document.getElementById('boxDescription');
 const boxList = document.getElementById('boxList');
 const boxPrice = document.getElementById('boxPrice');
-const copyOrder = document.getElementById('copyOrder');
+const sendTelegram = document.getElementById('sendTelegram');
 const orderForm = document.getElementById('orderForm');
 const formStatus = document.getElementById('formStatus');
 const submitOrder = document.getElementById('submitOrder');
@@ -206,6 +206,9 @@ function addToCart(id) {
   cart[id] = (cart[id] || 0) + 1;
   saveCart();
   renderCart();
+  cartFab.classList.remove('is-bumped');
+  void cartFab.offsetWidth;
+  cartFab.classList.add('is-bumped');
   openCart();
 }
 
@@ -279,7 +282,7 @@ function setPlanner(value) {
   familyCount.textContent = `${value} ${value === '1' ? 'человек' : value < 5 ? 'человека' : 'человек'}`;
   boxName.textContent = preset.title;
   boxDescription.textContent = preset.description;
-  boxPrice.textContent = preset.price;
+  tweenPrice(parseInt(preset.price.replace(/[^0-9]/g, ''), 10));
   boxList.innerHTML = preset.items.map((item) => `<li>${item}</li>`).join('');
 }
 
@@ -358,6 +361,16 @@ function initScrollVine() {
 }
 
 function initReveal() {
+  // stagger: elements revealed together get an incremental delay
+  const groups = new Map();
+  document.querySelectorAll('.reveal').forEach((item) => {
+    const parent = item.parentElement;
+    if (!groups.has(parent)) groups.set(parent, 0);
+    const index = groups.get(parent);
+    groups.set(parent, index + 1);
+    item.style.transitionDelay = `${Math.min(index * 90, 450)}ms`;
+  });
+
   const observer = new IntersectionObserver((entries) => {
     entries.forEach((entry) => {
       if (entry.isIntersecting) {
@@ -383,28 +396,161 @@ function initParallax() {
   window.addEventListener('scroll', tick, { passive: true });
 }
 
-function initCursor() {
-  if (window.matchMedia('(pointer: fine)').matches) {
-    document.body.classList.add('cursor-enabled');
-    const cursor = document.querySelector('.cursor-cucumber');
-    let x = -100;
-    let y = -100;
-    let currentX = x;
-    let currentY = y;
+function initCardEffects() {
+  const fine = window.matchMedia('(pointer: fine)').matches;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!fine || reduce) return;
 
-    window.addEventListener('mousemove', (event) => {
-      x = event.clientX;
-      y = event.clientY;
+  const SPOTLIGHT_SELECTOR = '.product-card, .trust-card, .review-card, .process-step, .planner-card';
+
+  document.addEventListener('mousemove', (event) => {
+    const card = event.target.closest(SPOTLIGHT_SELECTOR);
+    document.querySelectorAll('.is-spotlit').forEach((item) => {
+      if (item !== card) item.classList.remove('is-spotlit');
     });
+    if (!card) return;
+    const rect = card.getBoundingClientRect();
+    card.style.setProperty('--mx', `${event.clientX - rect.left}px`);
+    card.style.setProperty('--my', `${event.clientY - rect.top}px`);
+    card.classList.add('is-spotlit');
 
-    const animate = () => {
-      currentX += (x - currentX) * 0.18;
-      currentY += (y - currentY) * 0.18;
-      cursor.style.transform = `translate(${currentX - 28}px, ${currentY - 24}px)`;
-      requestAnimationFrame(animate);
-    };
-    animate();
-  }
+    if (card.classList.contains('product-card')) {
+      const px = (event.clientX - rect.left) / rect.width - 0.5;
+      const py = (event.clientY - rect.top) / rect.height - 0.5;
+      card.style.transform = `perspective(900px) rotateX(${(-py * 5).toFixed(2)}deg) rotateY(${(px * 5).toFixed(2)}deg) translateY(-4px)`;
+    }
+  });
+
+  document.addEventListener('mouseout', (event) => {
+    const card = event.target.closest(SPOTLIGHT_SELECTOR);
+    if (card && !card.contains(event.relatedTarget)) {
+      card.classList.remove('is-spotlit');
+      if (card.classList.contains('product-card')) card.style.transform = '';
+    }
+  });
+}
+
+function initMagneticButtons() {
+  const fine = window.matchMedia('(pointer: fine)').matches;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!fine || reduce) return;
+
+  document.querySelectorAll('.primary-btn, .nav-cta, .add-btn, .cart-fab').forEach((btn) => {
+    btn.addEventListener('mousemove', (event) => {
+      const rect = btn.getBoundingClientRect();
+      const dx = event.clientX - (rect.left + rect.width / 2);
+      const dy = event.clientY - (rect.top + rect.height / 2);
+      btn.style.transform = `translate(${dx * 0.14}px, ${dy * 0.2}px)`;
+    });
+    btn.addEventListener('mouseleave', () => {
+      btn.style.transform = '';
+    });
+  });
+}
+
+function initScrollUi() {
+  const header = document.querySelector('.site-header');
+  const bar = document.getElementById('scrollProgress');
+  if (!header || !bar) return;
+
+  const onScroll = () => {
+    header.classList.toggle('is-scrolled', window.scrollY > 24);
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    bar.style.transform = `scaleX(${max > 0 ? window.scrollY / max : 0})`;
+  };
+  onScroll();
+  window.addEventListener('scroll', onScroll, { passive: true });
+}
+
+function initPreloader() {
+  const preloader = document.getElementById('preloader');
+  if (!preloader) return;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    preloader.classList.add('is-done');
+    setTimeout(() => preloader.remove(), 750);
+  };
+  window.addEventListener('load', () => setTimeout(finish, 400));
+  setTimeout(finish, 2600);
+}
+
+let priceTweenFrame = null;
+
+function tweenPrice(target) {
+  const from = Number(boxPrice.dataset.value || 0);
+  const start = performance.now();
+  const duration = 380;
+  if (priceTweenFrame) cancelAnimationFrame(priceTweenFrame);
+
+  const step = (now) => {
+    const progress = Math.min((now - start) / duration, 1);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const value = Math.round(from + (target - from) * eased);
+    boxPrice.textContent = `${new Intl.NumberFormat('ru-RU').format(value)} ₽`;
+    if (progress < 1) {
+      priceTweenFrame = requestAnimationFrame(step);
+    } else {
+      boxPrice.dataset.value = target;
+      priceTweenFrame = null;
+    }
+  };
+  priceTweenFrame = requestAnimationFrame(step);
+}
+
+function initCursor() {
+  if (!window.matchMedia('(pointer: fine)').matches) return;
+  document.body.classList.add('cursor-enabled');
+  const cursor = document.querySelector('.cursor-cucumber');
+  const svg = cursor.querySelector('.cursor-svg');
+  if (!svg) return;
+
+  let x = -100;
+  let y = -100;
+  let currentX = x;
+  let currentY = y;
+  let ringX = x;
+  let ringY = y;
+  let prevX = x;
+  let tilt = 0;
+
+  const HOVER_SELECTOR = 'a, button, input, textarea, summary, [role="button"], label';
+
+  window.addEventListener('mousemove', (event) => {
+    x = event.clientX;
+    y = event.clientY;
+  });
+
+  document.addEventListener('mouseover', (event) => {
+    if (event.target.closest(HOVER_SELECTOR)) cursor.classList.add('is-hover');
+  });
+  document.addEventListener('mouseout', (event) => {
+    if (event.target.closest(HOVER_SELECTOR)) cursor.classList.remove('is-hover');
+  });
+  document.addEventListener('mousedown', () => cursor.classList.add('is-down'));
+  document.addEventListener('mouseup', () => cursor.classList.remove('is-down'));
+  document.addEventListener('mouseleave', () => cursor.classList.add('is-hidden'));
+  document.addEventListener('mouseenter', () => cursor.classList.remove('is-hidden'));
+
+  const animate = () => {
+    currentX += (x - currentX) * 0.22;
+    currentY += (y - currentY) * 0.22;
+    ringX += (x - ringX) * 0.12;
+    ringY += (y - ringY) * 0.12;
+
+    const velocity = x - prevX;
+    prevX = x;
+    const targetTilt = Math.max(-16, Math.min(16, velocity * 0.55));
+    tilt += (targetTilt - tilt) * 0.12;
+
+    cursor.style.transform = `translate(${currentX - 7}px, ${currentY - 3}px)`;
+    svg.style.transform = `rotate(${tilt}deg)`;
+    const ring = cursor.querySelector('.cursor-ring');
+    ring.style.transform = `translate(${ringX - currentX}px, ${ringY - currentY}px)`;
+    requestAnimationFrame(animate);
+  };
+  animate();
 }
 
 cartFab.addEventListener('click', openCart);
@@ -425,23 +571,11 @@ fillOrder.addEventListener('click', () => {
 });
 
 familyRange.addEventListener('input', (event) => setPlanner(event.target.value));
-copyOrder.addEventListener('click', async () => {
-  setFormStatus('');
-  const payload = buildRequestText();
-  try {
-    await navigator.clipboard.writeText(payload);
-    copyOrder.textContent = 'Скопировано';
-    setTimeout(() => copyOrder.textContent = 'Скопировать текст заявки', 1400);
-  } catch {
-    alert('Не удалось скопировать текст. Выделите его вручную из формы.');
-  }
-});
 
 function buildRequestText() {
   return [
     `Имя: ${document.getElementById('customerName').value || '—'}`,
     `Контакт: ${document.getElementById('customerContact').value || '—'}`,
-    `Email: ${document.getElementById('customerEmail')?.value || '—'}`,
     `Адрес: ${document.getElementById('customerAddress').value || '—'}`,
     '',
     'Заказ:',
@@ -450,6 +584,44 @@ function buildRequestText() {
     'Комментарий:',
     document.getElementById('customerNote').value || '—'
   ].join('\n');
+}
+
+async function copyOrderText() {
+  const payload = buildRequestText();
+  try {
+    await navigator.clipboard.writeText(payload);
+    return payload;
+  } catch {
+    // fallback for browsers without clipboard API permission
+    const area = document.createElement('textarea');
+    area.value = payload;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    if (!ok) throw new Error('copy failed');
+    return payload;
+  }
+}
+
+if (sendTelegram) {
+  sendTelegram.addEventListener('click', async () => {
+    setFormStatus('');
+    let payload;
+    try {
+      payload = await copyOrderText();
+      sendTelegram.textContent = 'Скопировано';
+      setTimeout(() => sendTelegram.textContent = 'Отправить в Telegram', 1400);
+    } catch {
+      payload = buildRequestText();
+      alert('Не удалось скопировать текст автоматически. Выделите его вручную из формы.');
+    }
+    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(location.href)}&text=${encodeURIComponent(payload)}`;
+    window.open(shareUrl, '_blank', 'noopener');
+  });
 }
 
 function setFormStatus(message, tone = '') {
@@ -461,55 +633,36 @@ function setFormStatus(message, tone = '') {
   }
 }
 
-async function submitOrderForm(event) {
+function handleOrderSubmit(event) {
   event.preventDefault();
 
   if (!orderSummary.value.trim()) {
     orderSummary.value = buildOrderSummary();
   }
 
-    const formData = new FormData(orderForm);
-  formData.set('subject', 'Новый заказ с сайта Тепличный урожай');
-  formData.set('order', orderSummary.value.trim() || buildOrderSummary() || '—');
-  formData.set('message', buildRequestText());
-
-  const payload = Object.fromEntries(formData.entries());
+  if (!orderForm.reportValidity()) return;
 
   submitOrder.disabled = true;
-  submitOrder.textContent = 'Отправляем...';
-  setFormStatus('Отправляем заявку...', 'pending');
+  submitOrder.textContent = 'Копируем...';
+  setFormStatus('Формируем текст заявки...', 'pending');
 
-  try {
-    const response = await fetch('https://api.web3forms.com/submit', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json'
-      },
-      body: JSON.stringify(payload)
+  copyOrderText()
+    .then(() => {
+      setFormStatus('Заявка скопирована — вставьте её в Telegram или любой мессенджер и отправьте нам.', 'success');
+      submitOrder.textContent = 'Скопировано ✓';
+      setTimeout(() => {
+        submitOrder.disabled = false;
+        submitOrder.textContent = 'Скопировать заявку';
+      }, 1600);
+    })
+    .catch(() => {
+      setFormStatus('Автокопирование не сработало — выделите текст заявки вручную.', 'error');
+      submitOrder.disabled = false;
+      submitOrder.textContent = 'Скопировать заявку';
     });
-
-    const result = await response.json().catch(() => ({}));
-
-    if (response.ok && result.success) {
-      setFormStatus('Заявка отправлена. Проверьте почту получателя через 1–2 минуты.', 'success');
-      orderForm.reset();
-      orderSummary.value = '';
-      clearCartState();
-      setPlanner(familyRange.value);
-      return;
-    }
-
-    setFormStatus(result.message || 'Не удалось отправить заявку. Попробуйте ещё раз.', 'error');
-  } catch (error) {
-    setFormStatus('Ошибка сети. Проверьте подключение и попробуйте ещё раз.', 'error');
-  } finally {
-    submitOrder.disabled = false;
-    submitOrder.textContent = 'Отправить заявку';
-  }
 }
 
-orderForm.addEventListener('submit', submitOrderForm);
+orderForm.addEventListener('submit', handleOrderSubmit);
 
 window.addEventListener('scroll', updateScrollCucumber, { passive: true });
 window.addEventListener('resize', updateScrollCucumber);
@@ -523,5 +676,9 @@ document.addEventListener('DOMContentLoaded', () => {
   initParallax();
   initCursor();
   initScrollVine();
+  initCardEffects();
+  initMagneticButtons();
+  initScrollUi();
+  initPreloader();
   updateScrollCucumber();
 });

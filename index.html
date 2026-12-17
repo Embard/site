@@ -14,9 +14,32 @@
 </head>
 <body>
   <div class="noise"></div>
+  <div class="preloader" id="preloader" aria-hidden="true">
+    <div class="preloader__box">
+      <span class="preloader__cucumber">🥒</span>
+      <strong>Тепличный урожай</strong>
+    </div>
+  </div>
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
   <div class="cursor-cucumber" aria-hidden="true">
-    <span class="cursor-dot"></span>
-    <span class="cursor-body"></span>
+    <svg class="cursor-svg" viewBox="0 0 34 34" width="38" height="38" aria-hidden="true">
+      <defs>
+        <linearGradient id="cucGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#63c273" />
+          <stop offset="0.55" stop-color="#2d8448" />
+          <stop offset="1" stop-color="#1d5f33" />
+        </linearGradient>
+      </defs>
+      <path d="M7.6 2.2 L28.4 16.4 L18 17.7 L21.9 28.8 L17.6 30.5 L13.8 19.4 L6.9 23.6 Z"
+            fill="url(#cucGrad)" stroke="#164a29" stroke-width="1.7" stroke-linejoin="round" />
+      <path d="M8.4 3.8 L25.6 15.6" stroke="rgba(255,255,255,0.35)" stroke-width="1.2" stroke-linecap="round" fill="none" />
+      <circle cx="13.4" cy="8.6" r="1.15" fill="#b7e08b" />
+      <circle cx="18.4" cy="12.4" r="1.15" fill="#b7e08b" />
+      <circle cx="22.6" cy="15.2" r="0.95" fill="#b7e08b" />
+      <circle cx="15.2" cy="15.6" r="0.9" fill="#b7e08b" />
+      <circle cx="19.6" cy="20.4" r="0.9" fill="#b7e08b" />
+    </svg>
+    <span class="cursor-ring"></span>
   </div>
 
   <div class="cart-fab" id="cartFab" role="button" tabindex="0" aria-label="Открыть корзину">
@@ -101,6 +124,10 @@
         <div class="hero-visual reveal">
           <div class="hero-blob blob-1" data-parallax="0.12"></div>
           <div class="hero-blob blob-2" data-parallax="0.07"></div>
+          <span class="float-emoji fe-1" aria-hidden="true">🥒</span>
+          <span class="float-emoji fe-2" aria-hidden="true">🍅</span>
+          <span class="float-emoji fe-3" aria-hidden="true">🌿</span>
+          <span class="float-emoji fe-4" aria-hidden="true">🍃</span>
           <div class="hero-card hero-card--main" data-parallax="0.04">
             <img src="assets/images/hero-basket.jpg" alt="Фермер с корзиной свежих овощей" />
           </div>
@@ -118,6 +145,13 @@
         <button class="vine-track" id="vineTrack" type="button" aria-label="Прокрутить страницу"><i id="scrollCucumber">🥒</i></button>
       </div>
     </section>
+
+    <div class="ticker" aria-hidden="true">
+      <div class="ticker__track">
+        <span>Свежий сбор каждую неделю · Без складского хранения · Доставка по району · Сезонные наборы · Честные фото хозяйства ·&nbsp;</span>
+        <span>Свежий сбор каждую неделю · Без складского хранения · Доставка по району · Сезонные наборы · Честные фото хозяйства ·&nbsp;</span>
+      </div>
+    </div>
 
     <section class="trust section">
       <div class="container trust-grid">
@@ -254,7 +288,7 @@
             <strong>Ирина, заказ по подписке</strong>
           </article>
           <article class="review-card reveal">
-            <p>«Удобно, что можно сразу собрать корзину на сайте и оставить заявку. Перезванивают быстро, без лишней переписки.»</p>
+            <p>«Удобно, что можно сразу собрать корзину на сайте и одной кнопкой скопировать заявку. Отвечают быстро, без лишней переписки.»</p>
             <strong>Марина, семейный заказ</strong>
           </article>
         </div>
@@ -270,7 +304,7 @@
         <div class="faq-list">
           <details class="faq-item reveal" open>
             <summary>Как оформить заказ?</summary>
-            <p>Соберите корзину в каталоге или заполните форму вручную. После отправки заявки мы свяжемся с вами для подтверждения деталей.</p>
+            <p>Соберите корзину в каталоге или заполните форму вручную, затем нажмите «Скопировать заявку» и перешлите текст нам в удобный мессенджер — мы подтвердим детали.</p>
           </details>
           <details class="faq-item reveal">
             <summary>Когда вы собираете овощи?</summary>
@@ -290,17 +324,13 @@
           <p class="eyebrow">заказ онлайн</p>
           <h2>Оставьте заявку на доставку</h2>
           <p>
-            Заполните контакты, добавьте адрес и комментарий. Заказ отправится через форму, а мы свяжемся с вами для подтверждения и удобного времени доставки.
+            Заполните контакты, добавьте адрес и комментарий. Одной кнопкой соберите готовый текст заявки
+            и отправьте его нам в Telegram или любой удобный мессенджер — мы подтвердим заказ и время доставки.
           </p>
           <img class="order-photo" src="assets/images/packing.jpg" alt="Упаковка овощей в ящики" />
         </div>
 
-        <form class="order-form reveal" id="orderForm" action="https://api.web3forms.com/submit" method="POST">
-          <input type="hidden" name="access_key" value="9a50f274-35e6-46b4-806f-139985e07c92" />
-          <input type="hidden" name="subject" value="Новый заказ с сайта Тепличный урожай" />
-          <input type="hidden" name="from_name" value="Тепличный урожай" />
-          <input type="hidden" name="site" value="Тепличный урожай" />
-          <input type="checkbox" name="botcheck" class="botcheck" tabindex="-1" autocomplete="off" />
+        <form class="order-form reveal" id="orderForm">
           <label>
             Ваше имя
             <input type="text" id="customerName" name="name" placeholder="Например, Алина" required />
@@ -308,10 +338,6 @@
           <label>
             Телефон или Telegram
             <input type="text" id="customerContact" name="contact" placeholder="+7 / @username" required />
-          </label>
-          <label>
-            Email для ответа (по желанию)
-            <input type="email" id="customerEmail" name="email" placeholder="example@mail.com" />
           </label>
           <label>
             Адрес или район доставки
@@ -327,11 +353,11 @@
           </label>
 
           <div class="form-actions">
-            <button type="submit" class="primary-btn" id="submitOrder">Отправить заявку</button>
-            <button type="button" class="secondary-btn" id="copyOrder">Скопировать текст заявки</button>
+            <button type="submit" class="primary-btn" id="submitOrder">Скопировать заявку</button>
+            <button type="button" class="secondary-btn" id="sendTelegram">Отправить в Telegram</button>
           </div>
           <p class="form-status" id="formStatus" role="status" aria-live="polite"></p>
-          <p class="form-note">Форма подключена к Web3Forms. После отправки заявка уйдёт на Gmail, привязанный к этому ключу.</p>
+          <p class="form-note">Заявка не отправляется автоматически: соберите текст одной кнопкой и перешлите его нам в удобный мессенджер.</p>
         </form>
       </div>
     </section>
