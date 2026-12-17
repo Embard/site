@@ -109,7 +109,7 @@ const plannerPresets = {
 // перейдёт на запасной вариант: скопирует текст заявки и откроет чат с номером фермы.
 const TELEGRAM_CONFIG = {
   botToken: '8068113042:AAFMLfRfsUkzO2vZOJIRPztGNO_RUNwljD4',
-  chatId: '459356721',
+  chatId: '5146914882',
   phoneLink: 'https://t.me/+79501142958'
 };
 
