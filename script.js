@@ -104,6 +104,54 @@ const plannerPresets = {
   }
 };
 
+// Telegram delivery: fill botToken + chatId to send orders straight to Telegram via Bot API.
+// Create a bot via @BotFather, paste the token, send /start to the bot once and take the chat id
+// from https://api.telegram.org/bot<token>/getUpdates. While empty, the site falls back to
+// copying the order and opening the chat with the farm's number.
+const TELEGRAM_CONFIG = {
+  botToken: '',
+  chatId: '',
+  phoneLink: 'https://t.me/+79501142958'
+};
+
+// ===== Motion: tiny spring engine (inspired by designbookmark Motion) =====
+const Motion = (() => {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const S = (x = 0, stiffness = 320, damping = 28) => ({ x, v: 0, t: x, k: stiffness, d: damping });
+  const spring = (preset) => preset.split(' ').map(Number);
+  const tune = (s, k, d) => { s.k = k; s.d = d; };
+  const step = (s, dt) => {
+    // интегрируем мелкими субшагами — устойчиво при любом рывке кадра
+    let remaining = clamp(dt, 0, 0.5);
+    while (remaining > 0) {
+      const h = Math.min(remaining, 1 / 120);
+      const force = -s.k * (s.x - s.t) - s.d * s.v;
+      s.v += force * h;
+      s.x += s.v * h;
+      remaining -= h;
+    }
+    // страховка от разгона
+    if (Math.abs(s.v) > 2000) s.v = Math.sign(s.v) * 2000;
+    if (Math.abs(s.x - s.t) > 1000) { s.x = s.t; s.v = 0; }
+    // точная посадка: пружина асимптотически не дотягивает микроскопический хвост
+    if (Math.abs(s.x - s.t) < 0.0005 && Math.abs(s.v) < 0.005) { s.x = s.t; s.v = 0; }
+  };
+  const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+  const subscribers = [];
+  let lastTime = null;
+
+  function loop(now) {
+    const dt = lastTime === null ? 1 / 60 : (now - lastTime) / 1000;
+    lastTime = now;
+    subscribers.forEach((sub) => sub.frame && sub.frame(dt));
+    subscribers.forEach((sub) => sub.render && sub.render());
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  return { S, spring, tune, step, clamp, reduce, register: (sub) => subscribers.push(sub) };
+})();
+
 const productGrid = document.getElementById('productGrid');
 const filtersWrap = document.getElementById('filters');
 const cartFab = document.getElementById('cartFab');
@@ -118,13 +166,11 @@ const fillOrder = document.getElementById('fillOrder');
 const orderSummary = document.getElementById('orderSummary');
 const scrollCucumber = document.getElementById('scrollCucumber');
 const vineTrack = document.getElementById('vineTrack');
-const familyRange = document.getElementById('familyRange');
 const familyCount = document.getElementById('familyCount');
 const boxName = document.getElementById('boxName');
 const boxDescription = document.getElementById('boxDescription');
 const boxList = document.getElementById('boxList');
 const boxPrice = document.getElementById('boxPrice');
-const sendTelegram = document.getElementById('sendTelegram');
 const orderForm = document.getElementById('orderForm');
 const formStatus = document.getElementById('formStatus');
 const submitOrder = document.getElementById('submitOrder');
@@ -277,12 +323,122 @@ function closeCartDrawer() {
   cartDrawer.setAttribute('aria-hidden', 'true');
 }
 
+// ===== Odometer (designbookmark.com/motion/odometer, адаптация) =====
+// Каждая колонка цифр крутится на своей пружине, перенос разряда катится влево
+// с задержкой по колонкам, скорость добавляет вертикальный блюр.
+function createOdometer(root) {
+  const DIGITS = 4; // цены до 9 999 ₽
+  root.classList.add('odo');
+  root.setAttribute('aria-live', 'polite');
+  root.innerHTML = '';
+
+  const probe = document.createElement('span');
+  probe.className = 'odo-probe';
+  probe.textContent = '0';
+  root.appendChild(probe);
+
+  const cols = [];
+  for (let c = DIGITS - 1; c >= 0; c--) {
+    const col = document.createElement('span');
+    col.className = 'odo-col';
+    const strip = document.createElement('span');
+    strip.className = 'odo-strip';
+    for (let d = 0; d <= 9; d++) {
+      const digit = document.createElement('span');
+      digit.textContent = d;
+      strip.appendChild(digit);
+    }
+    col.appendChild(strip);
+    root.appendChild(col);
+    cols.push({ p: 10 ** c, el: col, strip, s: Motion.S(0, 260, 26), w: Motion.S(c === 0 ? 1 : 0, 380, 30), delay: null });
+  }
+
+  const sep = document.createElement('span');
+  sep.className = 'odo-sep';
+  sep.innerHTML = '&nbsp;';
+  root.insertBefore(sep, cols[2].el);
+  const sepW = Motion.S(1, 380, 30);
+
+  const suffix = document.createElement('span');
+  suffix.className = 'odo-suffix';
+  suffix.textContent = ' ₽';
+  root.appendChild(suffix);
+
+  let H = 0, DW = 0, SW = 0;
+  function measure() {
+    const rect = probe.getBoundingClientRect();
+    H = rect.height || root.getBoundingClientRect().height;
+    DW = rect.width || 10;
+    SW = sep.getBoundingClientRect().width || 8;
+  }
+
+  let value = 0;
+  function set(v, instant = false) {
+    value = v;
+    cols.forEach((col, i) => {
+      const apply = () => {
+        col.delay = null;
+        const target = Math.floor(value / col.p); // целая позиция цифры, пружина докручивает барабан
+        if (instant) {
+          col.s.x = col.s.t = target;
+          col.s.v = 0;
+        } else {
+          // большой скачок крутит максимум пару оборотов: сдвигаем на целые обороты
+          const diff = target - col.s.x;
+          if (Math.abs(diff) > 25) col.s.x += Math.trunc((diff - Math.sign(diff) * 15) / 10) * 10;
+          col.s.t = target;
+        }
+        // ведущие разряды складываются по ширине, когда значение до них не дошло
+        col.w.t = (value >= col.p || col.p === 1) ? 1 : 0;
+        if (instant) { col.w.x = col.w.t; col.w.v = 0; }
+      };
+      if (instant) { if (col.delay) clearTimeout(col.delay); apply(); }
+      else col.delay = setTimeout(apply, i * 70); // перенос катится влево
+    });
+    if (instant) { sepW.x = sepW.t = value >= 1000 ? 1 : 0; sepW.v = 0; }
+    else sepW.t = value >= 1000 ? 1 : 0;
+    root.setAttribute('aria-label', formatPrice(v));
+  }
+
+  Motion.register({
+    frame(dt) {
+      cols.forEach((col) => { Motion.step(col.s, dt); Motion.step(col.w, dt); });
+      Motion.step(sepW, dt);
+    },
+    render() {
+      cols.forEach((col) => {
+        const pos = ((col.s.x % 10) + 10) % 10;
+        const y = -pos * H;
+        col.strip.style.transform = `translate3d(-50%, ${y.toFixed(2)}px, 0)`;
+        const speed = Math.abs(col.s.v);
+        const blur = Motion.reduce ? 0 : Math.min(speed * 0.09, 2.4);
+        col.el.style.filter = blur < 0.1 ? 'none' : `blur(${blur.toFixed(2)}px)`;
+        const w = Math.max(0, col.w.x);
+        col.el.style.width = `${(w * DW).toFixed(2)}px`;
+        col.el.style.opacity = Math.min(Math.max(w * 1.6 - 0.2, 0), 1).toFixed(3);
+      });
+      const sw = Math.max(0, sepW.x);
+      sep.style.width = `${(sw * SW).toFixed(2)}px`;
+      sep.style.opacity = Math.min(Math.max(sw * 1.6 - 0.2, 0), 1).toFixed(3);
+    }
+  });
+
+  measure();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(measure);
+  }
+  return { set, measure };
+}
+
+const odometer = boxPrice ? createOdometer(boxPrice) : null;
+
 function setPlanner(value) {
   const preset = plannerPresets[value];
-  familyCount.textContent = `${value} ${value === '1' ? 'человек' : value < 5 ? 'человека' : 'человек'}`;
+  familyCount.textContent = `${value} ${value === 1 ? 'человек' : value < 5 ? 'человека' : 'человек'}`;
   boxName.textContent = preset.title;
   boxDescription.textContent = preset.description;
-  tweenPrice(parseInt(preset.price.replace(/[^0-9]/g, ''), 10));
+  if (odometer) odometer.set(parseInt(preset.price.replace(/[^0-9]/g, ''), 10));
+  else boxPrice.textContent = preset.price;
   boxList.innerHTML = preset.items.map((item) => `<li>${item}</li>`).join('');
 }
 
@@ -290,6 +446,7 @@ function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
 }
 
+// ===== Scroll vine =====
 function getScrollProgress() {
   const scrollable = document.documentElement.scrollHeight - window.innerHeight;
   return scrollable > 0 ? window.scrollY / scrollable : 0;
@@ -360,8 +517,8 @@ function initScrollVine() {
   });
 }
 
+// ===== Reveal со стаггером =====
 function initReveal() {
-  // stagger: elements revealed together get an incremental delay
   const groups = new Map();
   document.querySelectorAll('.reveal').forEach((item) => {
     const parent = item.parentElement;
@@ -396,10 +553,10 @@ function initParallax() {
   window.addEventListener('scroll', tick, { passive: true });
 }
 
+// ===== Спотлайт и наклон карточек =====
 function initCardEffects() {
   const fine = window.matchMedia('(pointer: fine)').matches;
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!fine || reduce) return;
+  if (!fine || Motion.reduce) return;
 
   const SPOTLIGHT_SELECTOR = '.product-card, .trust-card, .review-card, .process-step, .planner-card';
 
@@ -430,10 +587,10 @@ function initCardEffects() {
   });
 }
 
+// ===== Магнитные кнопки =====
 function initMagneticButtons() {
   const fine = window.matchMedia('(pointer: fine)').matches;
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!fine || reduce) return;
+  if (!fine || Motion.reduce) return;
 
   document.querySelectorAll('.primary-btn, .nav-cta, .add-btn, .cart-fab').forEach((btn) => {
     btn.addEventListener('mousemove', (event) => {
@@ -476,83 +633,281 @@ function initPreloader() {
   setTimeout(finish, 2600);
 }
 
-let priceTweenFrame = null;
+// ===== Jelly slider (designbookmark.com/motion/jelly-slider, адаптация) =====
+// Бегунок догоняет указатель через пружину и растягивается от скорости,
+// капля со значением поднимается из бегунка, за краями — резиновое сопротивление.
+function initJellySlider() {
+  const rail = document.getElementById('sliderRail');
+  if (!rail) return;
+  const fill = document.getElementById('sliderFill');
+  const thumb = document.getElementById('sliderThumb');
+  const drop = document.getElementById('sliderDrop');
+  const dropLabel = document.getElementById('sliderLabel');
+  const hit = document.getElementById('sliderHit');
+  const marksWrap = document.getElementById('sliderMarks');
+  const nums = [...document.querySelectorAll('#sliderNums span')];
 
-function tweenPrice(target) {
-  const from = Number(boxPrice.dataset.value || 0);
-  const start = performance.now();
-  const duration = 380;
-  if (priceTweenFrame) cancelAnimationFrame(priceTweenFrame);
+  const MIN = 1, MAX = 6;
+  const marks = [];
+  for (let v = MIN; v <= MAX; v++) {
+    const mark = document.createElement('i');
+    mark.style.setProperty('--p', (v - MIN) / (MAX - MIN));
+    marksWrap.appendChild(mark);
+    marks.push(mark);
+  }
 
-  const step = (now) => {
-    const progress = Math.min((now - start) / duration, 1);
-    const eased = 1 - Math.pow(1 - progress, 3);
-    const value = Math.round(from + (target - from) * eased);
-    boxPrice.textContent = `${new Intl.NumberFormat('ru-RU').format(value)} ₽`;
-    if (progress < 1) {
-      priceTweenFrame = requestAnimationFrame(step);
-    } else {
-      boxPrice.dataset.value = target;
-      priceTweenFrame = null;
-    }
+  let litValue = -1;
+  const lightScale = (v) => {
+    if (v === litValue) return;
+    litValue = v;
+    marks.forEach((m, i) => m.classList.toggle('on', i + MIN <= v));
+    nums.forEach((n, i) => n.classList.toggle('on', i + MIN <= v));
   };
-  priceTweenFrame = requestAnimationFrame(step);
+
+  const R = 13, TR = 14, D = 18, OX = 40, OY = 80, CY = 16, RISE = -40, REST_DROP = 0.5;
+  let Wd = rail.clientWidth || 0;
+  let value = 3;
+  let notifiedValue = 3;
+
+  const span = () => Math.max(Wd - 2 * R, 1);
+  const toX = (v) => R + (v - MIN) / (MAX - MIN) * span();
+  const toV = (x) => MIN + Motion.clamp((x - R) / span(), 0, 1) * (MAX - MIN);
+
+  const follow = Motion.reduce ? '9000 200' : '900 50';
+  const release = Motion.reduce ? '9000 200' : '300 14';
+  const glide = Motion.reduce ? '9000 200' : '420 34';
+
+  const X = Motion.S(toX(value), ...Motion.spring(follow));
+  const DX = Motion.S(toX(value), 260, 18);
+  const DY = Motion.S(CY, 420, 22);
+  const DS = Motion.S(REST_DROP, 420, 22);
+  const PS = Motion.S(1, 520, 16);
+
+  const rubber = (x, min, max, d = 18) =>
+    x < min ? min - (1 - 1 / ((min - x) * 0.55 / d + 1)) * d :
+    x > max ? max + (1 - 1 / ((x - max) * 0.55 / d + 1)) * d : x;
+  const localX = (e) => e.clientX - rail.getBoundingClientRect().left;
+
+  let dragging = false, hover = false, lifted = false;
+
+  function sync() {
+    const up = dragging || lifted;
+    DY.t = up ? CY + RISE : CY;
+    DS.t = up ? 1 : REST_DROP;
+    PS.t = dragging ? 1.16 : hover ? 1.08 : 1;
+  }
+
+  function notify(v) {
+    if (v === notifiedValue) return;
+    notifiedValue = v;
+    setPlanner(v);
+  }
+
+  function goTo(v) {
+    Motion.tune(X, ...Motion.spring(glide));
+    X.t = toX(v);
+    notify(Math.round(v));
+  }
+
+  rail.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    try { rail.setPointerCapture(e.pointerId); } catch {}
+    Motion.tune(X, ...Motion.spring(follow));
+    X.t = rubber(localX(e), R, Wd - R);
+    sync();
+    hit.focus({ preventScroll: true });
+  });
+  rail.addEventListener('pointermove', (e) => {
+    if (dragging) X.t = rubber(localX(e), R, Wd - R);
+  });
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    Motion.tune(X, ...Motion.spring(release));
+    X.t = toX(Math.round(toV(Motion.clamp(X.t, R, Wd - R))));
+    sync();
+  };
+  rail.addEventListener('pointerup', end);
+  rail.addEventListener('pointercancel', end);
+  rail.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { hover = true; sync(); } });
+  rail.addEventListener('pointerleave', () => { hover = false; sync(); });
+
+  hit.addEventListener('keydown', (e) => {
+    const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    const abs = { Home: MIN, End: MAX }[e.key];
+    if (d === undefined && abs === undefined) return;
+    e.preventDefault();
+    const next = abs !== undefined ? abs : Motion.clamp(Math.round(toV(X.t)) + d, MIN, MAX);
+    goTo(next);
+    lifted = true;
+    sync();
+  });
+  hit.addEventListener('focus', () => { if (hit.matches(':focus-visible')) { lifted = true; sync(); } });
+  hit.addEventListener('blur', () => { lifted = false; sync(); });
+
+  new ResizeObserver(() => {
+    const w = rail.clientWidth;
+    if (!w || w === Wd) return;
+    Wd = w;
+    X.x = X.t = DX.x = DX.t = toX(notifiedValue);
+    X.v = DX.v = 0;
+  }).observe(rail);
+
+  Motion.register({
+    frame(dt) {
+      DX.t = X.x;
+      Motion.step(X, dt);
+      Motion.step(DX, dt);
+      Motion.step(DY, dt);
+      Motion.step(DS, dt);
+      Motion.step(PS, dt);
+    },
+    render() {
+      const x = X.x;
+      value = Motion.clamp(Math.round(toV(x)), MIN, MAX);
+
+      const stretch = Motion.reduce ? 1 : 1 + Math.min(Math.abs(X.v) / 2400, 0.4);
+      thumb.style.transform = `translate(${x - TR + OX}px, ${CY - TR + OY}px) scale(${(stretch * PS.x).toFixed(3)}, ${(PS.x / stretch).toFixed(3)})`;
+
+      const tilt = Motion.reduce ? 0 : Motion.clamp((DX.x - X.x) * 0.9, -28, 28);
+      const dropTransform = `translate(${DX.x - D}px, ${DY.x - D}px) rotate(${tilt.toFixed(1)}deg) scale(${DS.x.toFixed(3)})`;
+      drop.style.transform = `translate(${OX}px, ${OY}px) ${dropTransform}`;
+      dropLabel.style.transform = dropTransform;
+      dropLabel.style.opacity = Motion.clamp((DS.x - 0.7) / 0.25, 0, 1).toFixed(2);
+      dropLabel.textContent = value;
+
+      fill.style.width = `${Motion.clamp(x, 0, Math.max(Wd, 0)) * Motion.clamp((x - R) / R, 0, 1)}px`;
+      hit.style.left = `${x - R}px`;
+      hit.setAttribute('aria-valuenow', value);
+      notify(value);
+      lightScale(value);
+    }
+  });
 }
 
+// ===== Курсор-огурец: просто следует за мышью, без лишнего =====
 function initCursor() {
   if (!window.matchMedia('(pointer: fine)').matches) return;
   document.body.classList.add('cursor-enabled');
   const cursor = document.querySelector('.cursor-cucumber');
-  const svg = cursor.querySelector('.cursor-svg');
-  if (!svg) return;
+  if (!cursor) return;
 
-  let x = -100;
-  let y = -100;
-  let currentX = x;
-  let currentY = y;
-  let ringX = x;
-  let ringY = y;
-  let prevX = x;
-  let tilt = 0;
-
-  const HOVER_SELECTOR = 'a, button, input, textarea, summary, [role="button"], label';
+  let x = -100, y = -100;
+  let currentX = x, currentY = y;
 
   window.addEventListener('mousemove', (event) => {
     x = event.clientX;
     y = event.clientY;
   });
-
-  document.addEventListener('mouseover', (event) => {
-    if (event.target.closest(HOVER_SELECTOR)) cursor.classList.add('is-hover');
-  });
-  document.addEventListener('mouseout', (event) => {
-    if (event.target.closest(HOVER_SELECTOR)) cursor.classList.remove('is-hover');
-  });
-  document.addEventListener('mousedown', () => cursor.classList.add('is-down'));
-  document.addEventListener('mouseup', () => cursor.classList.remove('is-down'));
   document.addEventListener('mouseleave', () => cursor.classList.add('is-hidden'));
   document.addEventListener('mouseenter', () => cursor.classList.remove('is-hidden'));
 
   const animate = () => {
     currentX += (x - currentX) * 0.22;
     currentY += (y - currentY) * 0.22;
-    ringX += (x - ringX) * 0.12;
-    ringY += (y - ringY) * 0.12;
-
-    const velocity = x - prevX;
-    prevX = x;
-    const targetTilt = Math.max(-16, Math.min(16, velocity * 0.55));
-    tilt += (targetTilt - tilt) * 0.12;
-
-    cursor.style.transform = `translate(${currentX - 7}px, ${currentY - 3}px)`;
-    svg.style.transform = `rotate(${tilt}deg)`;
-    const ring = cursor.querySelector('.cursor-ring');
-    ring.style.transform = `translate(${ringX - currentX}px, ${ringY - currentY}px)`;
+    cursor.style.transform = `translate(${currentX - 6}px, ${currentY - 4}px)`;
     requestAnimationFrame(animate);
   };
   animate();
 }
 
+// ===== Жесты шторки корзины (aiforui.dev/skills/gestures, адаптация) =====
+// Трекинг пальца 1:1, резинка за краем, закрытие по скорости свайпа,
+// прозрачность фона привязана к тому, насколько шторку вытянули.
+function initDrawerGestures() {
+  const drawer = cartDrawer;
+  if (!drawer) return;
+
+  let tracking = false;
+  let dragging = false;
+  let startX = 0;
+  let offset = 0;
+  let lastX = 0;
+  let lastTime = 0;
+  let velocity = 0;
+
+  const width = () => drawer.offsetWidth || 1;
+
+  function backdropFor(dx) {
+    backdrop.style.opacity = String(1 - Motion.clamp(dx / width(), 0, 0.95));
+  }
+
+  drawer.addEventListener('pointerdown', (event) => {
+    if (!drawer.classList.contains('is-open')) return;
+    if (event.target.closest('button')) return;
+    tracking = true;
+    dragging = false;
+    startX = event.clientX;
+    lastX = event.clientX;
+    lastTime = performance.now();
+    velocity = 0;
+    try { drawer.setPointerCapture(event.pointerId); } catch {}
+  });
+
+  drawer.addEventListener('pointermove', (event) => {
+    if (!tracking) return;
+    const dx = event.clientX - startX;
+    if (!dragging && Math.abs(dx) < 6) return;
+    if (!dragging) {
+      dragging = true;
+      drawer.classList.add('is-dragging');
+      drawer.style.transition = 'none';
+    }
+    // вправо — закрытие свободно; влево — резиновое сопротивление
+    offset = dx > 0 ? dx : dx * 0.3;
+    drawer.style.transform = `translateX(${offset}px)`;
+    backdropFor(offset);
+
+    const now = performance.now();
+    const dt = now - lastTime;
+    if (dt > 0) {
+      velocity = velocity * 0.7 + ((event.clientX - lastX) / dt) * 0.3;
+      lastX = event.clientX;
+      lastTime = now;
+    }
+  });
+
+  const release = () => {
+    if (!tracking) return;
+    tracking = false;
+    if (!dragging) return;
+    dragging = false;
+    drawer.classList.remove('is-dragging');
+    drawer.style.transition = '';
+
+    // закрытие по скорости — быстрый свайп не ждёт порога
+    const shouldClose = velocity > 0.45 || offset > width() * 0.35;
+
+    if (shouldClose) {
+      const remaining = Math.max(width() - offset, 0);
+      const duration = Motion.clamp(remaining / Math.max(Math.abs(velocity) * 1000, 500), 0.18, 0.42);
+      drawer.style.transition = `transform ${duration.toFixed(2)}s cubic-bezier(0.2, 0.8, 0.3, 1)`;
+      backdrop.style.transition = `opacity ${duration.toFixed(2)}s ease`;
+      drawer.style.transform = 'translateX(110%)';
+      backdrop.style.opacity = '0';
+      setTimeout(() => {
+        closeCartDrawer();
+        drawer.style.transition = '';
+        drawer.style.transform = '';
+        backdrop.style.transition = '';
+        backdrop.style.opacity = '';
+      }, duration * 1000 + 40);
+    } else {
+      drawer.style.transition = 'transform 0.38s cubic-bezier(0.2, 0.9, 0.25, 1.15)';
+      backdrop.style.transition = 'opacity 0.3s ease';
+      drawer.style.transform = '';
+      backdrop.style.opacity = '';
+      setTimeout(() => { drawer.style.transition = ''; backdrop.style.transition = ''; }, 420);
+    }
+    offset = 0;
+    velocity = 0;
+  };
+
+  drawer.addEventListener('pointerup', release);
+  drawer.addEventListener('pointercancel', release);
+}
+
+// ===== Корзина: события =====
 cartFab.addEventListener('click', openCart);
 cartFab.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' || event.key === ' ') {
@@ -570,10 +925,11 @@ fillOrder.addEventListener('click', () => {
   document.getElementById('order').scrollIntoView({ behavior: 'smooth' });
 });
 
-familyRange.addEventListener('input', (event) => setPlanner(event.target.value));
-
+// ===== Заявка в Telegram =====
 function buildRequestText() {
   return [
+    'Новый заказ с сайта «Тепличный урожай»',
+    '',
     `Имя: ${document.getElementById('customerName').value || '—'}`,
     `Контакт: ${document.getElementById('customerContact').value || '—'}`,
     `Адрес: ${document.getElementById('customerAddress').value || '—'}`,
@@ -586,13 +942,11 @@ function buildRequestText() {
   ].join('\n');
 }
 
-async function copyOrderText() {
-  const payload = buildRequestText();
+async function copyOrderText(payload) {
   try {
     await navigator.clipboard.writeText(payload);
-    return payload;
+    return;
   } catch {
-    // fallback for browsers without clipboard API permission
     const area = document.createElement('textarea');
     area.value = payload;
     area.setAttribute('readonly', '');
@@ -603,25 +957,7 @@ async function copyOrderText() {
     const ok = document.execCommand('copy');
     area.remove();
     if (!ok) throw new Error('copy failed');
-    return payload;
   }
-}
-
-if (sendTelegram) {
-  sendTelegram.addEventListener('click', async () => {
-    setFormStatus('');
-    let payload;
-    try {
-      payload = await copyOrderText();
-      sendTelegram.textContent = 'Скопировано';
-      setTimeout(() => sendTelegram.textContent = 'Отправить в Telegram', 1400);
-    } catch {
-      payload = buildRequestText();
-      alert('Не удалось скопировать текст автоматически. Выделите его вручную из формы.');
-    }
-    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(location.href)}&text=${encodeURIComponent(payload)}`;
-    window.open(shareUrl, '_blank', 'noopener');
-  });
 }
 
 function setFormStatus(message, tone = '') {
@@ -633,7 +969,18 @@ function setFormStatus(message, tone = '') {
   }
 }
 
-function handleOrderSubmit(event) {
+async function sendToTelegram(text) {
+  const { botToken, chatId } = TELEGRAM_CONFIG;
+  const response = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.ok) throw new Error(result.description || 'telegram error');
+}
+
+async function handleOrderSubmit(event) {
   event.preventDefault();
 
   if (!orderSummary.value.trim()) {
@@ -642,24 +989,36 @@ function handleOrderSubmit(event) {
 
   if (!orderForm.reportValidity()) return;
 
-  submitOrder.disabled = true;
-  submitOrder.textContent = 'Копируем...';
-  setFormStatus('Формируем текст заявки...', 'pending');
+  const payload = buildRequestText();
+  const directSend = Boolean(TELEGRAM_CONFIG.botToken && TELEGRAM_CONFIG.chatId);
 
-  copyOrderText()
-    .then(() => {
-      setFormStatus('Заявка скопирована — вставьте её в Telegram или любой мессенджер и отправьте нам.', 'success');
+  submitOrder.disabled = true;
+  submitOrder.textContent = 'Отправляем...';
+  setFormStatus('Отправляем заявку в Telegram...', 'pending');
+
+  try {
+    if (directSend) {
+      await sendToTelegram(payload);
+      setFormStatus('Заявка отправлена нам в Telegram. Мы скоро подтвердим заказ.', 'success');
+      submitOrder.textContent = 'Отправлено ✓';
+      orderForm.reset();
+      orderSummary.value = '';
+      clearCartState();
+    } else {
+      await copyOrderText(payload);
+      window.open(TELEGRAM_CONFIG.phoneLink, '_blank', 'noopener');
+      setFormStatus('Текст заявки скопирован, чат с нами открыт — вставьте сообщение и отправьте.', 'success');
       submitOrder.textContent = 'Скопировано ✓';
-      setTimeout(() => {
-        submitOrder.disabled = false;
-        submitOrder.textContent = 'Скопировать заявку';
-      }, 1600);
-    })
-    .catch(() => {
-      setFormStatus('Автокопирование не сработало — выделите текст заявки вручную.', 'error');
+    }
+  } catch (error) {
+    setFormStatus(`Не удалось отправить автоматически: ${error.message}. Напишите нам в Telegram: +7 950 114-29-58`, 'error');
+    submitOrder.textContent = 'Отправить заявку в Telegram';
+  } finally {
+    setTimeout(() => {
       submitOrder.disabled = false;
-      submitOrder.textContent = 'Скопировать заявку';
-    });
+      submitOrder.textContent = 'Отправить заявку в Telegram';
+    }, 1800);
+  }
 }
 
 orderForm.addEventListener('submit', handleOrderSubmit);
@@ -671,14 +1030,16 @@ document.addEventListener('DOMContentLoaded', () => {
   renderFilters();
   renderProducts();
   renderCart();
-  setPlanner(familyRange.value);
+  setPlanner(3);
   initReveal();
   initParallax();
   initCursor();
   initScrollVine();
+  initJellySlider();
   initCardEffects();
   initMagneticButtons();
   initScrollUi();
   initPreloader();
+  initDrawerGestures();
   updateScrollCucumber();
 });

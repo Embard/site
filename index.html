@@ -22,24 +22,24 @@
   </div>
   <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
   <div class="cursor-cucumber" aria-hidden="true">
-    <svg class="cursor-svg" viewBox="0 0 34 34" width="38" height="38" aria-hidden="true">
+    <svg class="cursor-svg" viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
       <defs>
-        <linearGradient id="cucGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#63c273" />
-          <stop offset="0.55" stop-color="#2d8448" />
-          <stop offset="1" stop-color="#1d5f33" />
+        <linearGradient id="cucBody" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#69bf62" />
+          <stop offset="0.5" stop-color="#3d9e4f" />
+          <stop offset="1" stop-color="#1f6b35" />
         </linearGradient>
       </defs>
-      <path d="M7.6 2.2 L28.4 16.4 L18 17.7 L21.9 28.8 L17.6 30.5 L13.8 19.4 L6.9 23.6 Z"
-            fill="url(#cucGrad)" stroke="#164a29" stroke-width="1.7" stroke-linejoin="round" />
-      <path d="M8.4 3.8 L25.6 15.6" stroke="rgba(255,255,255,0.35)" stroke-width="1.2" stroke-linecap="round" fill="none" />
-      <circle cx="13.4" cy="8.6" r="1.15" fill="#b7e08b" />
-      <circle cx="18.4" cy="12.4" r="1.15" fill="#b7e08b" />
-      <circle cx="22.6" cy="15.2" r="0.95" fill="#b7e08b" />
-      <circle cx="15.2" cy="15.6" r="0.9" fill="#b7e08b" />
-      <circle cx="19.6" cy="20.4" r="0.9" fill="#b7e08b" />
+      <g transform="rotate(-38 20 20)">
+        <rect x="14" y="3" width="13" height="34" rx="6.5" fill="url(#cucBody)" stroke="#175c2e" stroke-width="1.4" />
+        <rect x="16.4" y="5.5" width="2.2" height="29" rx="1.1" fill="rgba(255,255,255,0.22)" />
+        <circle cx="23" cy="10" r="1.4" fill="#b7e08b" />
+        <circle cx="21.5" cy="17" r="1.4" fill="#b7e08b" />
+        <circle cx="23.5" cy="24" r="1.4" fill="#b7e08b" />
+        <circle cx="21.8" cy="31" r="1.2" fill="#b7e08b" />
+        <ellipse cx="20.5" cy="3.8" rx="3" ry="1.8" fill="#7fca5f" stroke="#175c2e" stroke-width="1" />
+      </g>
     </svg>
-    <span class="cursor-ring"></span>
   </div>
 
   <div class="cart-fab" id="cartFab" role="button" tabindex="0" aria-label="Открыть корзину">
@@ -88,6 +88,11 @@
 
   <main>
     <section class="hero section">
+      <div class="aurora" aria-hidden="true">
+        <i class="aurora__blob aurora__blob--1"></i>
+        <i class="aurora__blob aurora__blob--2"></i>
+        <i class="aurora__blob aurora__blob--3"></i>
+      </div>
       <div class="container hero-grid">
         <div class="hero-copy reveal">
           <p class="eyebrow">свежий урожай круглый год</p>
@@ -124,10 +129,6 @@
         <div class="hero-visual reveal">
           <div class="hero-blob blob-1" data-parallax="0.12"></div>
           <div class="hero-blob blob-2" data-parallax="0.07"></div>
-          <span class="float-emoji fe-1" aria-hidden="true">🥒</span>
-          <span class="float-emoji fe-2" aria-hidden="true">🍅</span>
-          <span class="float-emoji fe-3" aria-hidden="true">🌿</span>
-          <span class="float-emoji fe-4" aria-hidden="true">🍃</span>
           <div class="hero-card hero-card--main" data-parallax="0.04">
             <img src="assets/images/hero-basket.jpg" alt="Фермер с корзиной свежих овощей" />
           </div>
@@ -255,8 +256,28 @@
             какая корзина подойдёт для семьи на 1–6 человек.
           </p>
           <div class="range-wrap">
-            <label for="familyRange">Сколько человек в семье?</label>
-            <input type="range" min="1" max="6" value="3" id="familyRange" />
+            <label id="familyRangeLabel" for="sliderHit">Сколько человек в семье?</label>
+            <div class="jelly-slider" id="familySlider">
+              <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+                <filter id="goo" x="-50%" y="-50%" width="200%" height="200%">
+                  <feGaussianBlur id="gooBlur" in="SourceGraphic" stdDeviation="8" result="b" />
+                  <feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10" result="g" />
+                  <feComposite in="SourceGraphic" in2="g" operator="atop" />
+                </filter>
+              </svg>
+              <div class="rail" id="sliderRail">
+                <div class="track"><div class="fill" id="sliderFill"></div></div>
+                <div class="goo"><div class="blob drop" id="sliderDrop"></div><div class="blob thumb" id="sliderThumb"></div></div>
+                <div class="drop-label" id="sliderLabel">3</div>
+                <div class="hit" id="sliderHit" role="slider" tabindex="0" aria-labelledby="familyRangeLabel" aria-valuemin="1" aria-valuemax="6" aria-valuenow="3"></div>
+              </div>
+              <div class="ticks" aria-hidden="true">
+                <div class="marks" id="sliderMarks"></div>
+                <div class="nums" id="sliderNums">
+                  <span style="--p:0">1</span><span style="--p:.2">2</span><span style="--p:.4">3</span><span style="--p:.6">4</span><span style="--p:.8">5</span><span style="--p:1">6</span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
         <div class="planner-card reveal">
@@ -288,7 +309,7 @@
             <strong>Ирина, заказ по подписке</strong>
           </article>
           <article class="review-card reveal">
-            <p>«Удобно, что можно сразу собрать корзину на сайте и одной кнопкой скопировать заявку. Отвечают быстро, без лишней переписки.»</p>
+            <p>«Удобно, что можно сразу собрать корзину на сайте и отправить заявку в Telegram одной кнопкой. Отвечают быстро, без лишней переписки.»</p>
             <strong>Марина, семейный заказ</strong>
           </article>
         </div>
@@ -304,7 +325,7 @@
         <div class="faq-list">
           <details class="faq-item reveal" open>
             <summary>Как оформить заказ?</summary>
-            <p>Соберите корзину в каталоге или заполните форму вручную, затем нажмите «Скопировать заявку» и перешлите текст нам в удобный мессенджер — мы подтвердим детали.</p>
+            <p>Соберите корзину в каталоге или заполните форму вручную, затем нажмите «Отправить заявку в Telegram» — сообщение придёт нам на номер +7 950 114-29-58, и мы подтвердим детали.</p>
           </details>
           <details class="faq-item reveal">
             <summary>Когда вы собираете овощи?</summary>
@@ -324,8 +345,8 @@
           <p class="eyebrow">заказ онлайн</p>
           <h2>Оставьте заявку на доставку</h2>
           <p>
-            Заполните контакты, добавьте адрес и комментарий. Одной кнопкой соберите готовый текст заявки
-            и отправьте его нам в Telegram или любой удобный мессенджер — мы подтвердим заказ и время доставки.
+            Заполните контакты, добавьте адрес и комментарий. Заявка уходит напрямую в наш Telegram
+            на номер +7 950 114-29-58 — мы подтвердим заказ и удобное время доставки.
           </p>
           <img class="order-photo" src="assets/images/packing.jpg" alt="Упаковка овощей в ящики" />
         </div>
@@ -353,11 +374,10 @@
           </label>
 
           <div class="form-actions">
-            <button type="submit" class="primary-btn" id="submitOrder">Скопировать заявку</button>
-            <button type="button" class="secondary-btn" id="sendTelegram">Отправить в Telegram</button>
+            <button type="submit" class="primary-btn" id="submitOrder">Отправить заявку в Telegram</button>
           </div>
           <p class="form-status" id="formStatus" role="status" aria-live="polite"></p>
-          <p class="form-note">Заявка не отправляется автоматически: соберите текст одной кнопкой и перешлите его нам в удобный мессенджер.</p>
+          <p class="form-note">Заявка уходит нам в Telegram на номер +7 950 114-29-58. Если автоматическая отправка недоступна, текст скопируется, а чат откроется сам — просто вставьте сообщение.</p>
         </form>
       </div>
     </section>
@@ -381,10 +401,10 @@
       <div>
         <p><strong>Связь и доставка:</strong></p>
         <ul>
+          <li>Telegram: +7 950 114-29-58</li>
           <li>Подтверждение заказа после заявки</li>
           <li>Уточнение удобного времени</li>
           <li>Доставка по району</li>
-          <li>Сезонные наборы недели</li>
         </ul>
       </div>
     </div>
