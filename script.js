@@ -104,13 +104,12 @@ const plannerPresets = {
   }
 };
 
-// Telegram delivery: fill botToken + chatId to send orders straight to Telegram via Bot API.
-// Create a bot via @BotFather, paste the token, send /start to the bot once and take the chat id
-// from https://api.telegram.org/bot<token>/getUpdates. While empty, the site falls back to
-// copying the order and opening the chat with the farm's number.
+// Заявки уходят в Telegram напрямую через Bot API (бот @Embard_bot).
+// Если токен или chat id когда-нибудь станут недействительны, сайт автоматически
+// перейдёт на запасной вариант: скопирует текст заявки и откроет чат с номером фермы.
 const TELEGRAM_CONFIG = {
-  botToken: '',
-  chatId: '',
+  botToken: '8068113042:AAFMLfRfsUkzO2vZOJIRPztGNO_RUNwljD4',
+  chatId: '459356721',
   phoneLink: 'https://t.me/+79501142958'
 };
 
